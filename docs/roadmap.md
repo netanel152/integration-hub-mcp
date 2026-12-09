@@ -9,3 +9,15 @@ Each item maps a topic from Anthropic's *MCP: Advanced Topics* course to a real 
 - [ ] **Roots**: `import_field_mapping` reads mapping/CSV files only from folders the client has approved
 - [ ] **Webhooks to notifications**: endpoint that receives BC webhook subscriptions and sends `notifications/resources/updated` to subscribed clients
 - [ ] **Stateful vs stateless**: document and test which features need sessions or MRTR
+
+## Python eval agent (`evals/`)
+
+A small Python agent next to the C# server: it connects to the server as an MCP client
+(official Python SDK, Streamable HTTP against mock mode), lets Claude answer a fixed set of
+BC support questions with the server's tools, and grades the results.
+
+- [ ] Eval dataset: ~20 questions with expected outcomes (for example "Can S-ORD101004 ship?" -> blocked by 2 lines)
+- [ ] Agent loop with the Anthropic SDK: tool calls routed to the MCP server
+- [ ] Graders: code checks first (right tools called, right numbers in the answer), LLM-as-judge only where needed
+- [ ] Report: pass rate, tool-call count and latency per question; fails on regression
+- [ ] CI job that starts the server in Docker and runs the evals (API key as a repository secret, manual trigger)

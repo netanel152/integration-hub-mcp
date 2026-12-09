@@ -106,7 +106,9 @@ Streamable HTTP. Unit tests check the OData requests the live client builds (com
 
 ## Roadmap
 
-Being extended topic by topic alongside Anthropic's *MCP: Advanced Topics* course. See [docs/roadmap.md](docs/roadmap.md).
+Being extended topic by topic alongside Anthropic's *MCP: Advanced Topics* course, plus a Python eval agent
+that drives the server through Claude and scores how well its tools answer real support questions.
+See [docs/roadmap.md](docs/roadmap.md).
 
 ## License
 
