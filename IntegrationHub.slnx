@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/IntegrationHub.Core/IntegrationHub.Core.csproj" />
+    <Project Path="src/IntegrationHub.McpServer/IntegrationHub.McpServer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IntegrationHub.Tests/IntegrationHub.Tests.csproj" />
+  </Folder>
+</Solution>
