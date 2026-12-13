@@ -4,11 +4,27 @@ Each item maps a topic from Anthropic's *MCP: Advanced Topics* course to a real 
 
 - [x] **Core primitives**: tools, resources, resource templates, prompts over BC API v2.0
 - [x] **Transports**: stdio and Streamable HTTP (stateless), Docker image, health endpoint
-- [ ] **Progress and logging notifications**: `sync_items` pages through the full item list and reports progress per page; MCP logging for each BC call
-- [ ] **Sampling**: `explain_sync_failure` sends a failed webhook payload and the BC error to the client's LLM and returns a root-cause summary, with no API key on the server
-- [ ] **Roots**: `import_field_mapping` reads mapping/CSV files only from folders the client has approved
-- [ ] **Webhooks to notifications**: endpoint that receives BC webhook subscriptions and sends `notifications/resources/updated` to subscribed clients
-- [ ] **Stateful vs stateless**: document and test which features need sessions or MRTR
+- [ ] **Progress notifications** (next): `sync_items` pages through the full item list and reports progress per page through `IProgress<ProgressNotificationValue>`. In 2026-07-28, `notifications/progress` still flows on the response stream of the request it belongs to.
+- [ ] **Webhooks to notifications**: endpoint that receives BC webhook subscriptions and notifies clients that a resource changed. In 2026-07-28 this goes through `subscriptions/listen` (opt-in `resourceSubscriptions`), which replaces `resources/subscribe` and the HTTP GET stream.
+
+## Alignment with MCP spec 2026-07-28
+
+The [2026-07-28 changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog) makes the protocol stateless
+(no `initialize` handshake, no `Mcp-Session-Id`) and deprecates Roots, Sampling and Logging (SEP-2577).
+The C# SDK has targeted this revision since 2.0.0, and the server is on the latest release (2.4.1),
+so most of the protocol work is already done by the SDK. Each item below is about using it on purpose and testing it.
+
+- [ ] **`server/discover` and statelessness**: the SDK already answers `server/discover` and falls back to `initialize` for older clients; the HTTP transport already runs with `HttpServerSessionMode.Stateless`. Add tests that call `server/discover` (versions, capabilities, `serverInfo`) and that an older `2025-11-25` client still connects through `initialize`.
+- [ ] **`ttlMs` and `cacheScope`**: the SDK fills safe defaults when a handler leaves them unset (`TimeToLive = 0`, `CacheScope.Private`, so nothing is cached). Set real values: tool, prompt and resource template lists are the same for every user (`Public`, long TTL); `resources/read` on customers and sales orders is tenant data (`Private`, short TTL). Keep `tools/list` in a deterministic order.
+- [ ] **OpenTelemetry instead of MCP logging**: trace every BC call as a span instead of sending `notifications/message`. The SDK emits activities on the `Experimental.ModelContextProtocol` source and propagates `traceparent`/`tracestate` through `_meta`; add ASP.NET Core and `HttpClient` instrumentation and an OTLP exporter. Plain logs stay on `stderr` (already the case for stdio).
+- [ ] **MRTR (multi round-trip requests)**, later: a tool that needs more input mid-call returns `InputRequiredResult` and the client retries with `inputResponses` (for example, ask which company to use when the tenant has several). This replaces server-initiated requests such as elicitation, sampling and roots.
+
+Dropped after 2026-07-28, because the features are deprecated (still working in the SDK, but marked obsolete with `MCP9005`):
+
+- ~~**Sampling**: `explain_sync_failure` through the client's LLM~~. If it comes back, call the LLM provider API directly.
+- ~~**Roots**: `import_field_mapping` limited to client-approved folders~~. If it comes back, take the file through a tool parameter, a resource URI or server configuration.
+- ~~**MCP logging** for each BC call~~: replaced by the OpenTelemetry item.
+- ~~**Stateful vs stateless**~~: the protocol is stateless now; covered by the `server/discover` item.
 
 ## Python eval agent (`evals/`)
 
