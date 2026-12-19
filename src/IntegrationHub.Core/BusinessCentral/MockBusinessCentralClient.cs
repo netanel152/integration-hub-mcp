@@ -49,6 +49,18 @@ public sealed class MockBusinessCentralClient : IBusinessCentralClient
     public Task<IReadOnlyList<Item>> SearchItemsAsync(string? nameContains, int top, CancellationToken ct = default) =>
         Result(Items.Where(i => Matches(i.DisplayName, nameContains)).Take(Clamp(top)));
 
+    public Task<int> CountItemsAsync(CancellationToken ct = default) =>
+        Task.FromResult(Items.Length);
+
+    public Task<IReadOnlyList<Item>> ListItemsPageAsync(int skip, int top, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(skip);
+        return Result(Items
+            .OrderBy(i => i.Number, StringComparer.Ordinal)
+            .Skip(skip)
+            .Take(Clamp(top)));
+    }
+
     public Task<Item?> GetItemAsync(string itemNumber, CancellationToken ct = default) =>
         Task.FromResult(Items.FirstOrDefault(i => i.Number == itemNumber));
 

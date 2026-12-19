@@ -13,6 +13,8 @@ public interface IBusinessCentralClient
     Task<Customer?> GetCustomerAsync(string customerNumber, CancellationToken ct = default);
 
     Task<IReadOnlyList<Item>> SearchItemsAsync(string? nameContains, int top, CancellationToken ct = default);
+    Task<int> CountItemsAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<Item>> ListItemsPageAsync(int skip, int top, CancellationToken ct = default);
     Task<Item?> GetItemAsync(string itemNumber, CancellationToken ct = default);
 
     Task<IReadOnlyList<SalesOrder>> ListSalesOrdersAsync(string? customerNumber, string? status, int top, CancellationToken ct = default);

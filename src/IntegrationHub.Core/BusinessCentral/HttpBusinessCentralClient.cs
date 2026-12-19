@@ -38,6 +38,12 @@ public sealed class HttpBusinessCentralClient(HttpClient http, IOptions<Business
         return await GetListAsync<Item>($"items?$top={Clamp(top)}{filter}", ct);
     }
 
+    public Task<int> CountItemsAsync(CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
+    public Task<IReadOnlyList<Item>> ListItemsPageAsync(int skip, int top, CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
     public async Task<Item?> GetItemAsync(string itemNumber, CancellationToken ct = default) =>
         (await GetListAsync<Item>($"items?$filter=number eq '{ODataEscape(itemNumber)}'", ct))
         .FirstOrDefault();
