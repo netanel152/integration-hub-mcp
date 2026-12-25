@@ -44,4 +44,6 @@ public sealed record SalesOrder(
     [property: JsonPropertyName("salesOrderLines")] IReadOnlyList<SalesOrderLine>? Lines = null);
 
 /// <summary>Standard OData collection envelope returned by BC list endpoints.</summary>
-public sealed record ODataCollection<T>([property: JsonPropertyName("value")] IReadOnlyList<T> Value);
+public sealed record ODataCollection<T>(
+    [property: JsonPropertyName("value")] IReadOnlyList<T> Value,
+    [property: JsonPropertyName("@odata.nextLink")] string? NextLink = null);
