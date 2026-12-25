@@ -37,6 +37,37 @@ public sealed class BusinessCentralTools(IBusinessCentralClient bc)
         CancellationToken ct = default) =>
         await Guard(() => bc.SearchItemsAsync(nameContains, top, ct));
 
+    [McpServerTool(Name = "sync_items", ReadOnly = true, Idempotent = true, UseStructuredContent = true)]
+    [Description("Read the full Business Central item list page by page, reporting progress after each page. Returns how many items and pages were read, not the items themselves.")]
+    public async Task<SyncItemsResult> SyncItems(
+    IProgress<ProgressNotificationValue> progress,
+    [Description("Items per page, 1 to 100.")] int pageSize = 3,
+    CancellationToken ct = default)
+    {
+        var total = await Guard(() => bc.CountItemsAsync(ct));
+        var synced = 0;
+        var pages = 0;
+
+        while (synced < total)
+        {
+            var page = await Guard(() => bc.ListItemsPageAsync(synced, pageSize, ct));
+            if (page.Count == 0)
+                break;
+
+            synced += page.Count;
+            pages++;
+
+            progress.Report(new ProgressNotificationValue
+            {
+                Progress = synced,
+                Total = Math.Max(total, synced),
+                Message = $"Page {pages}: {synced} items read",
+            });
+        }
+
+        return new SyncItemsResult(synced, pages);
+    }
+
     [McpServerTool(Name = "get_item_availability", ReadOnly = true, Idempotent = true, UseStructuredContent = true)]
     [Description("Check whether a quantity of an item can be shipped from current inventory.")]
     public async Task<ItemAvailability> GetItemAvailability(
@@ -91,3 +122,5 @@ public sealed record ItemAvailability(
     decimal RequestedQuantity,
     bool CanShip,
     decimal ShortBy);
+
+public sealed record SyncItemsResult(int ItemCount, int PageCount);
