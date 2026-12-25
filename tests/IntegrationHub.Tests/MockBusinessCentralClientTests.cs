@@ -10,13 +10,11 @@ public sealed class MockBusinessCentralClientTests
         var client = new MockBusinessCentralClient();
         var ct = TestContext.Current.CancellationToken;
 
-        var firstPage = await client.ListItemsPageAsync(0, 3, ct);
-        var secondPage = await client.ListItemsPageAsync(3, 3, ct);
-        var thirdPage = await client.ListItemsPageAsync(6, 3, ct);
-        var allItems = firstPage.Concat(secondPage).Concat(thirdPage).ToList();
+        var pages = await client.ListItemPagesAsync(3, ct).ToListAsync(ct);
+        var allItems = pages.SelectMany(page => page).ToList();
 
         Assert.Equal(7, await client.CountItemsAsync(ct));
-        Assert.Equal(new[] { 3, 3, 1 }, new[] { firstPage.Count, secondPage.Count, thirdPage.Count });
+        Assert.Equal(new[] { 3, 3, 1 }, pages.Select(page => page.Count));
         Assert.Equal(7, allItems.Select(item => item.Number).Distinct().Count());
         Assert.Equal(
             allItems.Select(item => item.Number).OrderBy(number => number, StringComparer.Ordinal),
@@ -24,12 +22,14 @@ public sealed class MockBusinessCentralClientTests
     }
 
     [Fact]
-    public async Task Negative_skip_is_rejected()
+    public async Task Item_page_size_is_clamped_to_at_least_one()
     {
         var client = new MockBusinessCentralClient();
         var ct = TestContext.Current.CancellationToken;
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-            async () => await client.ListItemsPageAsync(-1, 3, ct));
+        var pages = await client.ListItemPagesAsync(0, ct).ToListAsync(ct);
+
+        Assert.Equal(7, pages.Count);
+        Assert.All(pages, page => Assert.Single(page));
     }
 }

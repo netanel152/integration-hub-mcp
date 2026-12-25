@@ -41,31 +41,30 @@ public sealed class BusinessCentralTools(IBusinessCentralClient bc)
     [Description("Read the full Business Central item list page by page, reporting progress after each page. Returns how many items and pages were read, not the items themselves.")]
     public async Task<SyncItemsResult> SyncItems(
     IProgress<ProgressNotificationValue> progress,
-    [Description("Items per page, 1 to 100.")] int pageSize = 3,
+    [Description("Items per page, 1 to 100.")] int pageSize = 100,
     CancellationToken ct = default)
     {
         var total = await Guard(() => bc.CountItemsAsync(ct));
         var synced = 0;
         var pages = 0;
 
-        while (synced < total)
+        return await Guard(async () =>
         {
-            var page = await Guard(() => bc.ListItemsPageAsync(synced, pageSize, ct));
-            if (page.Count == 0)
-                break;
-
-            synced += page.Count;
-            pages++;
-
-            progress.Report(new ProgressNotificationValue
+            await foreach (var page in bc.ListItemPagesAsync(pageSize, ct))
             {
-                Progress = synced,
-                Total = Math.Max(total, synced),
-                Message = $"Page {pages}: {synced} items read",
-            });
-        }
+                synced += page.Count;
+                pages++;
 
-        return new SyncItemsResult(synced, pages);
+                progress.Report(new ProgressNotificationValue
+                {
+                    Progress = synced,
+                    Total = Math.Max(total, synced),
+                    Message = $"Page {pages}: {synced} items read",
+                });
+            }
+
+            return new SyncItemsResult(synced, pages);
+        });
     }
 
     [McpServerTool(Name = "get_item_availability", ReadOnly = true, Idempotent = true, UseStructuredContent = true)]

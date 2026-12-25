@@ -52,14 +52,11 @@ public sealed class MockBusinessCentralClient : IBusinessCentralClient
     public Task<int> CountItemsAsync(CancellationToken ct = default) =>
         Task.FromResult(Items.Length);
 
-    public Task<IReadOnlyList<Item>> ListItemsPageAsync(int skip, int top, CancellationToken ct = default)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(skip);
-        return Result(Items
+    public IAsyncEnumerable<IReadOnlyList<Item>> ListItemPagesAsync(int pageSize, CancellationToken ct = default) =>
+        Items
             .OrderBy(i => i.Number, StringComparer.Ordinal)
-            .Skip(skip)
-            .Take(Clamp(top)));
-    }
+            .Chunk(Clamp(pageSize))
+            .ToAsyncEnumerable();
 
     public Task<Item?> GetItemAsync(string itemNumber, CancellationToken ct = default) =>
         Task.FromResult(Items.FirstOrDefault(i => i.Number == itemNumber));

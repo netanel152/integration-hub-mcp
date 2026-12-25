@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using IntegrationHub.Core.Models;
 using Microsoft.Extensions.Options;
+using Polly;
 
 namespace IntegrationHub.Core.BusinessCentral;
 
@@ -38,11 +40,24 @@ public sealed class HttpBusinessCentralClient(HttpClient http, IOptions<Business
         return await GetListAsync<Item>($"items?$top={Clamp(top)}{filter}", ct);
     }
 
-    public Task<int> CountItemsAsync(CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    public Task<int> CountItemsAsync(CancellationToken ct = default) => CountAsync("items", ct);
 
-    public Task<IReadOnlyList<Item>> ListItemsPageAsync(int skip, int top, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    public async IAsyncEnumerable<IReadOnlyList<Item>> ListItemPagesAsync(
+        int pageSize, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        // Without $select BC returns every field, including ones added by extensions. Keep in sync with Item.
+        var url = $"{CompanyPath}/items?$select=id,number,displayName,type,unitPrice,inventory,baseUnitOfMeasureCode";
+        while (!string.IsNullOrEmpty(url))
+        {
+            var page = await SendAsync<ODataCollection<Item>>(url, ct, maxPageSize: Clamp(pageSize));
+            if (page.Value.Count > 0)
+                yield return page.Value;
+            url = page.NextLink;
+            // Every request carries the bearer token, so never follow a link to another server.
+            if (url is not null && Origin(new Uri(http.BaseAddress!, url)) != Origin(http.BaseAddress!))
+                throw new BusinessCentralException("Business Central returned a next page link to a different server.");
+        }
+    }
 
     public async Task<Item?> GetItemAsync(string itemNumber, CancellationToken ct = default) =>
         (await GetListAsync<Item>($"items?$filter=number eq '{ODataEscape(itemNumber)}'", ct))
@@ -75,32 +90,56 @@ public sealed class HttpBusinessCentralClient(HttpClient http, IOptions<Business
     private async Task<int> CountAsync(string entity, CancellationToken ct)
     {
         // $count returns a bare number as text/plain, not JSON.
-        using var response = await http.GetAsync($"{CompanyPath}/{entity}/$count", ct);
-        response.EnsureSuccessStatusCode();
+        var url = $"{CompanyPath}/{entity}/$count";
+        using var response = await GetAsync(url, ct);
+        await EnsureSuccessAsync(response, url, ct);
         return int.Parse(await response.Content.ReadAsStringAsync(ct));
     }
 
     private async Task<IReadOnlyList<T>> GetListAsync<T>(string relative, CancellationToken ct) =>
         (await SendAsync<ODataCollection<T>>($"{CompanyPath}/{relative}", ct)).Value;
 
-    private async Task<T> SendAsync<T>(string relativeUrl, CancellationToken ct)
+    private async Task<T> SendAsync<T>(string url, CancellationToken ct, int? maxPageSize = null)
     {
-        using var response = await http.GetAsync(relativeUrl, ct);
+        using var response = await GetAsync(url, ct, maxPageSize);
+        await EnsureSuccessAsync(response, url, ct);
+        return await response.Content.ReadFromJsonAsync<T>(ct)
+               ?? throw new BusinessCentralException($"Empty response from {url}");
+    }
+
+    private async Task<HttpResponseMessage> GetAsync(string url, CancellationToken ct, int? maxPageSize = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (maxPageSize is not null)
+            request.Headers.Add("Prefer", $"odata.maxpagesize={maxPageSize}");
+
+        try
+        {
+            return await http.SendAsync(request, ct);
+        }
+        // ExecutionRejectedException: the resilience pipeline timed out or its circuit is open.
+        catch (Exception ex) when (ex is HttpRequestException or ExecutionRejectedException)
+        {
+            throw new BusinessCentralException($"Could not reach Business Central: {ex.Message}", ex);
+        }
+    }
+
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, string url, CancellationToken ct)
+    {
         if (response.StatusCode == HttpStatusCode.NotFound)
-            throw new BusinessCentralException($"Not found in Business Central: {relativeUrl}");
+            throw new BusinessCentralException($"Not found in Business Central: {url}");
         if (!response.IsSuccessStatusCode)
         {
             var body = await response.Content.ReadAsStringAsync(ct);
             throw new BusinessCentralException(
-                $"Business Central returned {(int)response.StatusCode} for {relativeUrl}: {Truncate(body, 500)}");
+                $"Business Central returned {(int)response.StatusCode} for {url}: {Truncate(body, 500)}");
         }
-
-        return await response.Content.ReadFromJsonAsync<T>(ct)
-               ?? throw new BusinessCentralException($"Empty response from {relativeUrl}");
     }
 
     /// <summary>OData string literals escape a single quote by doubling it.</summary>
     internal static string ODataEscape(string value) => Uri.EscapeDataString(value.Replace("'", "''"));
+
+    private static string Origin(Uri uri) => uri.GetLeftPart(UriPartial.Authority);
 
     private static int Clamp(int top) => Math.Clamp(top, 1, 100);
 
