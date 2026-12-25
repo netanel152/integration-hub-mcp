@@ -1,5 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
 using Microsoft.AspNetCore.Mvc.Testing;
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -33,7 +36,7 @@ public sealed class McpServerEndToEndTests(WebApplicationFactory<Program> factor
         var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            ["get_customer", "get_item_availability", "get_sales_order", "list_sales_orders", "search_customers", "search_items"],
+            ["get_customer", "get_item_availability", "get_sales_order", "list_sales_orders", "search_customers", "search_items", "sync_items"],
             tools.Select(t => t.Name).Order());
         Assert.All(tools, t => Assert.True(t.ProtocolTool.Annotations?.ReadOnlyHint));
     }
@@ -68,6 +71,50 @@ public sealed class McpServerEndToEndTests(WebApplicationFactory<Program> factor
         var json = result.StructuredContent.Value;
         Assert.False(json.GetProperty("canShip").GetBoolean());
         Assert.Equal(5, json.GetProperty("shortBy").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Sync_items_reports_progress_after_each_page()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var client = await ConnectAsync();
+
+        // CallToolAsync also has an IProgress parameter, but it stops listening as soon as the
+        // response arrives. The mock is fast enough for late notifications to be dropped, so
+        // this test sends its own token and keeps its handler registered until all have arrived.
+        const string token = "sync-test";
+        var reports = Channel.CreateUnbounded<ProgressNotificationParams>();
+        await using var handler = client.RegisterNotificationHandler(
+            NotificationMethods.ProgressNotification,
+            (notification, _) =>
+            {
+                var report = notification.Params.Deserialize<ProgressNotificationParams>(McpJsonUtilities.DefaultOptions);
+                if (report?.ProgressToken.Token as string == token)
+                    reports.Writer.TryWrite(report);
+                return ValueTask.CompletedTask;
+            });
+
+        var result = await client.CallToolAsync(
+            new CallToolRequestParams
+            {
+                Name = "sync_items",
+                Arguments = new Dictionary<string, JsonElement> { ["pageSize"] = JsonSerializer.SerializeToElement(3) },
+                Meta = new JsonObject { ["progressToken"] = token },
+            },
+            ct);
+
+        Assert.NotNull(result.StructuredContent);
+        var json = result.StructuredContent.Value;
+        Assert.Equal(7, json.GetProperty("itemCount").GetInt32());
+        Assert.Equal(3, json.GetProperty("pageCount").GetInt32());
+
+        var received = new List<ProgressNotificationValue>();
+        while (received.Count < 3)
+            received.Add((await reports.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct)).Progress);
+
+        // The client dispatches notifications concurrently, so compare sorted values, not arrival order.
+        Assert.Equal([3, 6, 7], received.Select(r => (int)r.Progress).Order());
+        Assert.All(received, r => Assert.Equal(7, (int?)r.Total));
     }
 
     [Fact]
